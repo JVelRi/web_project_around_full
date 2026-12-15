@@ -17,15 +17,14 @@ mongoose
 const app = express();
 
 app.use(cors({ origin: 'http://localhost:3000' }));
-app.use((req, res, next) => {
-  req.user = {
-    _id: '6b04bf15648f9ab4cd0b1891',
-  };
-
-  next();
-});
-
 app.use(express.json());
+app.get('/health', (_req, res) => {
+  res.status(200).json({
+    success: true,
+    data: { status: 'ok' },
+    error: null,
+  });
+});
 app.use(express.urlencoded({ extended: true }));
 app.use(express.static('public'));
 app.use(logRequest);

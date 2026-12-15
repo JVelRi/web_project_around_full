@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Routes, Route, useNavigate } from "react-router-dom";
 import api from "../utils/api.ts";
-import { checkToken, signin, signup } from "../utils/auth.ts";
+import { TOKEN_KEY } from "../utils/constants.ts";
 import CurrentUserContext from "../contexts/CurrentUserContext.tsx";
 import type {
   UserData,
@@ -17,8 +17,6 @@ import Register from "./Register/Register.tsx";
 import Login from "./Login/Login.tsx";
 import ProtectedRoute from "./Protectedroute/ProtectedRoute.tsx";
 import InfoTooltip from "./Infotooltip/InfoToolTip.tsx";
-
-const TOKEN_KEY = "auth-token";
 
 function App() {
   const [currentUser, setCurrentUser] = useState<UserData | null>(null);
@@ -36,22 +34,23 @@ function App() {
   const navigate = useNavigate();
   const isAuthenticated = currentUser !== null;
 
+  // Al cargar la página: GET /users/me valida el token y trae el perfil completo
   useEffect(() => {
-    const token = localStorage.getItem(TOKEN_KEY);
-    if (!token) return;
+    if (!localStorage.getItem(TOKEN_KEY)) return;
 
     (async () => {
       try {
-        const { data } = await checkToken(token);
         const [userData, initialCards] = await Promise.all([
           api.getUserInfo(),
           api.getCardInfo(),
         ]);
-        setCurrentUser({ ...userData, email: data.email });
+        setCurrentUser(userData);
         setCards(initialCards);
       } catch (error) {
         console.error(error);
         localStorage.removeItem(TOKEN_KEY);
+        setCurrentUser(null);
+        setCards([]);
       } finally {
         setIsLoading(false);
       }
@@ -60,7 +59,7 @@ function App() {
 
   const handleRegister = async (email: string, password: string) => {
     try {
-      await signup(email, password);
+      await api.signup(email, password);
       setTooltip({ isOpen: true, isSuccess: true, redirectTo: "/signin" });
     } catch (error) {
       console.error(error);
@@ -70,19 +69,20 @@ function App() {
 
   const handleLogin = async (email: string, password: string) => {
     try {
-      const { token } = await signin(email, password);
-      const { data } = await checkToken(token);
+      const { token } = await api.signin(email, password);
+      // El token se guarda antes de las llamadas protegidas
       localStorage.setItem(TOKEN_KEY, token);
 
       const [userData, initialCards] = await Promise.all([
         api.getUserInfo(),
         api.getCardInfo(),
       ]);
-      setCurrentUser({ ...userData, email: data.email });
+      setCurrentUser(userData);
       setCards(initialCards);
       navigate("/", { replace: true });
     } catch (error) {
       console.error(error);
+      localStorage.removeItem(TOKEN_KEY);
       setTooltip({ isOpen: true, isSuccess: false, redirectTo: "" });
     }
   };
@@ -134,10 +134,7 @@ function App() {
   const handleUpdateUser = async (name: string, about: string) => {
     try {
       const updatedUser = await api.updateUserInfo(name, about);
-      setCurrentUser((previous) => ({
-        ...updatedUser,
-        email: previous?.email,
-      }));
+      setCurrentUser(updatedUser);
       handleClosePopup();
     } catch (error) {
       console.error(error);
@@ -147,10 +144,7 @@ function App() {
   const handleUpdateAvatar = async (avatar: string) => {
     try {
       const updatedUser = await api.updateUserAvatar(avatar);
-      setCurrentUser((previous) => ({
-        ...updatedUser,
-        email: previous?.email,
-      }));
+      setCurrentUser(updatedUser);
       handleClosePopup();
     } catch (error) {
       console.error(error);

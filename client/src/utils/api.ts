@@ -1,5 +1,7 @@
-import { API_URL } from "./constants";
+import { API_URL, TOKEN_KEY } from "./constants";
 import type { UserData, CardData, CardFormData } from "../types/types";
+
+type SigninResponse = UserData & { token: string };
 
 class Api {
   private baseUrl: string;
@@ -11,11 +13,15 @@ class Api {
   private async request<T>(
     endpoint: string,
     options: RequestInit = {},
+    withAuth = true,
   ): Promise<T> {
+    const token = withAuth ? localStorage.getItem(TOKEN_KEY) : null;
+
     const res = await fetch(`${this.baseUrl}${endpoint}`, {
       ...options,
       headers: {
         "Content-Type": "application/json",
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
         ...options.headers,
       },
     });
@@ -28,12 +34,24 @@ class Api {
     return res.json();
   }
 
-  getUserInfo() {
-    return this.request<UserData>("/users/me");
+  signup(email: string, password: string) {
+    return this.request<UserData>(
+      "/signup",
+      { method: "POST", body: JSON.stringify({ email, password }) },
+      false,
+    );
   }
 
-  getCardInfo() {
-    return this.request<CardData[]>("/cards");
+  signin(email: string, password: string) {
+    return this.request<SigninResponse>(
+      "/signin",
+      { method: "POST", body: JSON.stringify({ email, password }) },
+      false,
+    );
+  }
+
+  getUserInfo() {
+    return this.request<UserData>("/users/me");
   }
 
   updateUserInfo(name: string, about: string) {
@@ -48,6 +66,10 @@ class Api {
       method: "PATCH",
       body: JSON.stringify({ avatar }),
     });
+  }
+
+  getCardInfo() {
+    return this.request<CardData[]>("/cards");
   }
 
   addCard(data: CardFormData) {
