@@ -2,6 +2,8 @@ import { Router } from 'express';
 import {
   getUsers,
   getUserById,
+  createUser,
+  login,
   getUserMe,
   updateUserMe,
   updateUserAvatarMe,
@@ -15,4 +17,4 @@ usersRouter.patch('/me/avatar', updateUserAvatarMe);
 usersRouter.patch('/me', updateUserMe);
 usersRouter.get('/:_id', getUserById);
 
-export { usersRouter };
+export { Router, usersRouter };

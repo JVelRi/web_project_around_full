@@ -7,6 +7,8 @@ import cors from 'cors';
 import { logRequest } from './middleware/logger.js';
 import router from './routes/index.js';
 import { notFoundHandler, errorHandler } from './middleware/error-handler.js';
+import { registerLimiter, loginLimiter } from './middleware/limiter.js';
+import { login, createUser } from './controllers/users.js';
 
 const app = express();
 const port = Number(process.env.PORT) || 3001;
@@ -26,7 +28,8 @@ app.get('/health', (_req, res) => {
     error: null,
   });
 });
-
+app.post('/signup', registerLimiter, createUser);
+app.post('/signin', loginLimiter, login);
 app.use(router);
 
 app.use(notFoundHandler);
