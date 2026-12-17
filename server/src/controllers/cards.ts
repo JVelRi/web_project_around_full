@@ -1,98 +1,95 @@
 import type { Request, Response } from 'express';
 import mongoose from 'mongoose';
 import Card from '../models/card.js';
+import { httpError } from '../utils/httpError.js';
+
+const findOwnedCard = async (id: unknown, userId: string, action: string) => {
+  if (!mongoose.Types.ObjectId.isValid(String(id))) {
+    throw httpError('ID inválido', 400);
+  }
+
+  const card = await Card.findById(String(id));
+  if (!card) {
+    throw httpError('No se encontró ninguna tarjeta con ese id', 404);
+  }
+
+  if (card.owner.toString() !== userId) {
+    throw httpError(`No puedes ${action} una tarjeta que no es tuya`, 403);
+  }
+
+  return card;
+};
 
 const getCards = async (req: Request, res: Response) => {
   if (!req.user) {
-    throw Object.assign(new Error('No autorizado'), { statusCode: 401 });
+    throw httpError('No autorizado', 401);
   }
-
-  const cards = await Card.find({});
   const userId = req.user._id;
-  const cardsWithIsLiked = cards.map((card) => ({
-    ...card.toObject(),
-    isLiked: card.likes.some((id) => id.toString() === userId),
-  }));
 
-  res.send(cardsWithIsLiked);
+  const cards = await Card.find({ owner: userId }).sort({ createdAt: -1 });
+
+  res.send(
+    cards.map((card) => ({
+      ...card.toObject(),
+      isLiked: card.likes.some((id) => id.toString() === userId),
+    })),
+  );
 };
 
 const createCard = async (req: Request, res: Response) => {
   if (!req.user) {
-    throw Object.assign(new Error('No autorizado'), { statusCode: 401 });
+    throw httpError('No autorizado', 401);
   }
   if (!req.body) {
-    throw Object.assign(new Error('No existe cuerpo en la petición'), {
-      statusCode: 400,
-    });
+    throw httpError('No existe cuerpo en la petición', 400);
   }
+  const userId = req.user._id;
+
   const card = await Card.create({
     name: req.body.name,
     link: req.body.link,
-    owner: req.user._id,
+    owner: userId,
   });
+
   res.status(201).send({
     ...card.toObject(),
-    isLiked: card.likes.some((id) => id.toString() === req.user._id),
+    isLiked: card.likes.some((id) => id.toString() === userId),
   });
 };
 
 const deleteCard = async (req: Request, res: Response) => {
   if (!req.user) {
-    throw Object.assign(new Error('No autorizado'), { statusCode: 401 });
+    throw httpError('No autorizado', 401);
   }
+  const userId = req.user._id;
 
-  if (!mongoose.Types.ObjectId.isValid(String(req.params.id))) {
-    throw Object.assign(new Error('ID invalido'), { statusCode: 400 });
-  }
-  const card = await Card.findById(req.params.id);
-  if (!card) {
-    throw Object.assign(
-      new Error('No se encontró ninguna tarjeta con ese id'),
-      {
-        statusCode: 404,
-      },
-    );
-  }
-
-  if (card.owner.toString() !== req.user._id) {
-    throw Object.assign(
-      new Error('No puedes eliminar una tarjeta que no es tuya'),
-      { statusCode: 403 },
-    );
-  }
+  const card = await findOwnedCard(req.params.id, userId, 'eliminar');
 
   await card.deleteOne();
 
   res.send({
     ...card.toObject(),
-    isLiked: card.likes.some((id) => id.toString() === req.user._id),
+    isLiked: card.likes.some((id) => id.toString() === userId),
   });
 };
 
 const likeCard = async (req: Request, res: Response) => {
   if (!req.user) {
-    throw Object.assign(new Error('No autorizado'), { statusCode: 401 });
+    throw httpError('No autorizado', 401);
   }
-  if (!mongoose.Types.ObjectId.isValid(String(req.params.id))) {
-    throw Object.assign(new Error('ID inválido'), { statusCode: 400 });
-  }
+  const userId = req.user._id;
+
+  await findOwnedCard(req.params.id, userId, 'modificar');
+
   const card = await Card.findByIdAndUpdate(
-    req.params.id,
-    {
-      $addToSet: { likes: req.user?._id },
-    },
+    String(req.params.id),
+    { $addToSet: { likes: userId } },
     { new: true },
   );
   if (!card) {
-    throw Object.assign(
-      new Error('No se encontró ninguna tarjeta con ese id'),
-      {
-        statusCode: 404,
-      },
-    );
+    throw httpError('No se encontró ninguna tarjeta con ese id', 404);
   }
-  const userId = req.user?._id;
+
   res.send({
     ...card.toObject(),
     isLiked: card.likes.some((id) => id.toString() === userId),
@@ -101,25 +98,21 @@ const likeCard = async (req: Request, res: Response) => {
 
 const dislikeCard = async (req: Request, res: Response) => {
   if (!req.user) {
-    throw Object.assign(new Error('No autorizado'), { statusCode: 401 });
+    throw httpError('No autorizado', 401);
   }
-  if (!mongoose.Types.ObjectId.isValid(String(req.params.id))) {
-    throw Object.assign(new Error('ID inválido'), { statusCode: 400 });
-  }
+  const userId = req.user._id;
+
+  await findOwnedCard(req.params.id, userId, 'modificar');
+
   const card = await Card.findByIdAndUpdate(
-    req.params.id,
-    { $pull: { likes: req.user?._id } },
+    String(req.params.id),
+    { $pull: { likes: userId } },
     { new: true },
   );
   if (!card) {
-    throw Object.assign(
-      new Error('No se encontró ninguna tarjeta con ese id'),
-      {
-        statusCode: 404,
-      },
-    );
+    throw httpError('No se encontró ninguna tarjeta con ese id', 404);
   }
-  const userId = req.user?._id;
+
   res.send({
     ...card.toObject(),
     isLiked: card.likes.some((id) => id.toString() === userId),

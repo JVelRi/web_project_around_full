@@ -19,6 +19,8 @@ export default function useFormValidation() {
   function handleChange(e: ChangeEvent<HTMLInputElement>) {
     const input = e.target;
 
+    applyCustomRules(input);
+
     setErrors((previousErrors) => ({
       ...previousErrors,
       [input.name]: input.validationMessage,

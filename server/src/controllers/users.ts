@@ -1,69 +1,51 @@
 import type { Request, Response } from 'express';
 import mongoose from 'mongoose';
-import User from '../models/user.js';
-import { emailRegex } from '../utils/regex.js';
 import bcrypt from 'bcrypt';
 import jwt from 'jsonwebtoken';
+import User from '../models/user.js';
 import Card from '../models/card.js';
+import { emailRegex } from '../utils/regex.js';
+import { httpError } from '../utils/httpError.js';
+import { toOwnUser, toUserFor } from '../utils/serializers.js';
 
-const getUsers = async (_req: Request, res: Response) => {
+const getUsers = async (req: Request, res: Response) => {
   const users = await User.find({});
-  res.send(users);
+  res.send(users.map((user) => toUserFor(user, req.user?._id)));
 };
 
 const getUserById = async (req: Request, res: Response) => {
   if (!mongoose.Types.ObjectId.isValid(String(req.params._id))) {
-    throw Object.assign(new Error('ID invalido'), {
-      statusCode: 400,
-    });
+    throw httpError('ID inválido', 400);
   }
 
-  const user = await User.findById(req.params._id);
+  const user = await User.findById(String(req.params._id));
   if (!user) {
-    throw Object.assign(new Error('No se encontro ningun usuario con ese id'), {
-      statusCode: 404,
-    });
+    throw httpError('No se encontró ningún usuario con ese id', 404);
   }
-  res.send(user);
+  res.send(toUserFor(user, req.user?._id));
 };
 
 const createUser = async (req: Request, res: Response) => {
   if (!req.body) {
-    throw Object.assign(new Error('No existe cuerpo en la petición'), {
-      statusCode: 400,
-    });
+    throw httpError('No existe cuerpo en la petición', 400);
   }
   const { name, about, avatar, email, password } = req.body;
 
   if (!email || !password) {
-    throw Object.assign(
-      new Error('Los campos de email y contraseña son obligatorios'),
-      {
-        statusCode: 400,
-      },
-    );
+    throw httpError('Los campos de email y contraseña son obligatorios', 400);
   }
 
   if (typeof email !== 'string' || typeof password !== 'string') {
-    throw Object.assign(new Error('Email y contraseña deben ser texto'), {
-      statusCode: 400,
-    });
+    throw httpError('Email y contraseña deben ser texto', 400);
   }
 
   const normalizedEmail = email.trim().toLowerCase();
 
   if (!emailRegex.test(normalizedEmail)) {
-    throw Object.assign(new Error('El email debe tener un formato valido'), {
-      statusCode: 400,
-    });
+    throw httpError('El email debe tener un formato válido', 400);
   }
   if (password.length < 8) {
-    throw Object.assign(
-      new Error('La contraseña tiene que tener almenos 8 caracteres'),
-      {
-        statusCode: 400,
-      },
-    );
+    throw httpError('La contraseña tiene que tener al menos 8 caracteres', 400);
   }
 
   const hashedPassword = await bcrypt.hash(password, 10);
@@ -82,99 +64,65 @@ const createUser = async (req: Request, res: Response) => {
       owner: user._id,
       likes: [],
     });
-    res.status(201).send({
-      _id: user._id,
-      email: user.email,
-      name: user.name,
-      about: user.about,
-      avatar: user.avatar,
-    });
+
+    res.status(201).send(toOwnUser(user));
   } catch (error: unknown) {
     if (
       error instanceof mongoose.mongo.MongoServerError &&
       error.code === 11000
     ) {
-      return res.status(409).send({ message: 'Ese email ya está en uso' });
+      throw httpError('Ese email ya está en uso', 409);
     }
     throw error;
   }
 };
 
 const login = async (req: Request, res: Response) => {
-  const { email, password } = req.body;
+  const { email, password } = req.body ?? {};
 
   if (!email || !password) {
-    throw Object.assign(
-      new Error('El email y la contraseña son obligatorios'),
-      {
-        statusCode: 400,
-      },
-    );
+    throw httpError('El email y la contraseña son obligatorios', 400);
   }
 
   if (typeof email !== 'string' || typeof password !== 'string') {
-    throw Object.assign(
-      new Error('El email y la contraseña deben tener un formato valido'),
-      {
-        statusCode: 400,
-      },
-    );
+    throw httpError('El email y la contraseña deben ser texto', 400);
   }
 
-  const user = await User.findOne({ email: email.trim().toLowerCase() }).select(
-    '+password',
-  );
-  if (!user) {
-    throw Object.assign(new Error('Credenciales inválidas'), {
-      statusCode: 400,
-    });
-  }
+  const user = await User.findOne({
+    email: email.trim().toLowerCase(),
+  }).select('+password');
 
-  const isMatch = await bcrypt.compare(password, user.password);
-  if (!isMatch) {
-    throw Object.assign(new Error('Credenciales inválidas'), {
-      statusCode: 401,
-    });
+  if (!user || !(await bcrypt.compare(password, user.password))) {
+    throw httpError('Credenciales inválidas', 401);
   }
 
   const token = jwt.sign({ _id: user._id }, process.env.JWT_SECRET!, {
     expiresIn: '7d',
   });
 
-  res.status(200).send({
-    token,
-    _id: user._id,
-    email: user.email,
-    name: user.name,
-  });
+  res.status(200).send({ token, ...toOwnUser(user) });
 };
 
 const getUserMe = async (req: Request, res: Response) => {
-  if (!mongoose.Types.ObjectId.isValid(String(req.user?._id))) {
-    throw Object.assign(new Error('ID invalido'), {
-      statusCode: 400,
-    });
+  if (!req.user) {
+    throw httpError('No autorizado', 401);
   }
 
-  const user = await User.findById(req.user?._id);
+  const user = await User.findById(req.user._id);
   if (!user) {
-    throw Object.assign(new Error('No se encontró ningún usuario con ese id'), {
-      statusCode: 404,
-    });
+    throw httpError('No se encontró ningún usuario con ese id', 404);
   }
-  res.send(user);
+  res.send(toOwnUser(user));
 };
 
 const updateUserMe = async (req: Request, res: Response) => {
   if (!req.user) {
-    throw Object.assign(new Error('No autorizado'), { statusCode: 401 });
+    throw httpError('No autorizado', 401);
   }
 
   const { name, about } = req.body ?? {};
   if (!name || !about) {
-    throw Object.assign(new Error('name y about son obligatorios'), {
-      statusCode: 400,
-    });
+    throw httpError('name y about son obligatorios', 400);
   }
 
   const user = await User.findByIdAndUpdate(
@@ -183,29 +131,19 @@ const updateUserMe = async (req: Request, res: Response) => {
     { new: true, runValidators: true },
   );
   if (!user) {
-    throw Object.assign(new Error('No se encontró ningún usuario con ese id'), {
-      statusCode: 404,
-    });
+    throw httpError('No se encontró ningún usuario con ese id', 404);
   }
-  res.send(user);
+  res.send(toOwnUser(user));
 };
 
 const updateUserAvatarMe = async (req: Request, res: Response) => {
-  if (!mongoose.Types.ObjectId.isValid(String(req.user?._id))) {
-    throw Object.assign(new Error('ID invalido'), {
-      statusCode: 400,
-    });
-  }
-
   if (!req.user) {
-    throw Object.assign(new Error('No autorizado'), { statusCode: 401 });
+    throw httpError('No autorizado', 401);
   }
 
   const { avatar } = req.body ?? {};
   if (!avatar) {
-    throw Object.assign(new Error('avatar es obligatorio'), {
-      statusCode: 400,
-    });
+    throw httpError('avatar es obligatorio', 400);
   }
 
   const user = await User.findByIdAndUpdate(
@@ -214,11 +152,9 @@ const updateUserAvatarMe = async (req: Request, res: Response) => {
     { new: true, runValidators: true },
   );
   if (!user) {
-    throw Object.assign(new Error('No se encontró ningún usuario con ese id'), {
-      statusCode: 404,
-    });
+    throw httpError('No se encontró ningún usuario con ese id', 404);
   }
-  res.send(user);
+  res.send(toOwnUser(user));
 };
 
 export {

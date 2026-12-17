@@ -30,8 +30,8 @@ export interface CurrentUserContextType {
   currentUser: UserData | null;
   isAuthenticated: boolean;
   isLoading: boolean;
-  handleLogin: (email: string, password: string) => void;
-  handleRegister: (email: string, password: string) => void;
+  handleLogin: (email: string, password: string) => Promise<void>;
+  handleRegister: (email: string, password: string) => Promise<void>;
   handleLogout: () => void;
   handleUpdateUser: (name: string, about: string) => Promise<void>;
   handleUpdateAvatar: (avatar: string) => Promise<void>;
